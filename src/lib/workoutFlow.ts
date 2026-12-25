@@ -26,10 +26,15 @@ export interface FlatStep {
   restAfterSec: number;
 }
 
-function defaultRest(kind: BlockKind, measure: Measure, weighted: boolean): number {
+/** Flowing sessions: the pause between poses is only a change of position. */
+const FLOWING = new Set(['yoga', 'stretching', 'mobility', 'breathing', 'recovery']);
+
+function defaultRest(kind: BlockKind, measure: Measure, weighted: boolean, discipline: string | undefined, itemsInBlock: number): number {
   if (kind === 'warmup' || kind === 'cooldown') return measure === 'time' ? 5 : 15;
   if (kind === 'circuit') return 15;
-  if (kind === 'interval') return 60;
+  // run/walk style intervals: the recovery is an item of its own
+  if (kind === 'interval') return itemsInBlock > 1 ? 0 : 60;
+  if (discipline && FLOWING.has(discipline) && !weighted) return measure === 'time' ? 5 : 10;
   if (measure === 'time') return 30;
   return weighted ? 90 : 60;
 }
@@ -53,8 +58,9 @@ export function flattenWorkout(t: WorkoutTemplate): FlatStep[] {
       const sets = Math.max(1, item.sets ?? 1);
       for (let s = 1; s <= sets; s++) {
         const lastInRound = itemIdx === block.items.length - 1 && s === sets;
-        let rest = item.restSec ?? defaultRest(block.kind, measure, weighted);
-        if (roundBased && lastInRound && round < rounds) rest = block.restBetweenRoundsSec ?? Math.max(rest, 60);
+        let rest = item.restSec ?? defaultRest(block.kind, measure, weighted, t.discipline, block.items.length);
+        // intervals keep their own rhythm between rounds (e.g. 20/10); circuits get a longer break
+        if (roundBased && lastInRound && round < rounds) rest = block.restBetweenRoundsSec ?? (block.kind === 'interval' ? rest : Math.max(rest, 60));
         if (roundBased && lastInRound && round === rounds) rest = Math.max(item.restSec ?? 0, 30);
         steps.push({
           key: `${block.id}:${round}:${item.id}:${s}`,

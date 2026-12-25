@@ -91,8 +91,7 @@ export default function ActivityDetailPage() {
       )}
       {a.source === 'file' && (
         <button className="btn danger block" onClick={() => {
-          const st = useStore.getState();
-          st.setGarmin({ ...st.garmin, activities: st.garmin.activities.filter((x) => x.id !== a.id) });
+          useStore.getState().removeActivity(a.id);
           toast('Удалено');
           nav(-1);
         }}>Удалить импорт</button>

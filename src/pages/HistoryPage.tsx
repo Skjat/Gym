@@ -4,7 +4,7 @@ import { useStore } from '../store/store';
 import { Page, Seg, toast, Empty } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { disciplineIcon } from '../data/taxonomy';
-import { distance, duration, relativeDay } from '../lib/format';
+import { localDate, distance, duration, relativeDay } from '../lib/format';
 import { importActivityFile } from '../lib/fileImport';
 import { linkSessions } from '../lib/garminLink';
 
@@ -46,7 +46,7 @@ export default function HistoryPage() {
                 <div className="grow">
                   <div className="title ellipsis">{s.title}</div>
                   <div className="meta">
-                    {relativeDay(s.startedAt.slice(0, 10))} · {duration(s.metrics?.durationSec)}
+                    {relativeDay(localDate(s.startedAt))} · {duration(s.metrics?.durationSec)}
                     {s.metrics?.avgHR ? ` · ❤️ ${s.metrics.avgHR}` : ''}
                     {s.rpe ? ` · RPE ${s.rpe}` : ''}
                     {s.garminActivityId ? ' · ⌚' : ''}

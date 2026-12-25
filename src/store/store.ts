@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { get as idbGet, set as idbSet, del as idbDel } from 'idb-keyval';
 import type {
   AthleteProfile,
+  ClaudeModel,
   CoachNote,
   Conversation,
   Exercise,
@@ -18,6 +19,7 @@ import type {
 import type { FlatStep } from '../lib/workoutFlow';
 import { setCustomExercises, setCustomPrograms, setFedbExercises } from '../data/library';
 import { uid } from '../lib/id';
+import { todayISO } from '../lib/format';
 
 export interface ActiveWorkout {
   session: WorkoutSession;
@@ -56,7 +58,7 @@ export const DEFAULT_PROFILE: AthleteProfile = {
 
 export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
-  model: 'claude-opus-5-5',
+  model: 'claude-opus-5-6',
   effort: 'medium',
   liveTips: 'exercise',
   voice: true,
@@ -66,6 +68,28 @@ export const DEFAULT_SETTINGS: Settings = {
   syncPassphrase: '',
   autoRestTimer: true,
 };
+
+/** Settings saved by an earlier version may name a model the picker no longer offers. */
+const MODEL_SUCCESSORS: Record<string, ClaudeModel> = {
+  'claude-opus-5-5': 'claude-opus-5-6',
+  'claude-sonnet-5-5': 'claude-sonnet-5-6',
+};
+
+function upgradeSettings(s: Settings): Settings {
+  return { ...s, model: MODEL_SUCCESSORS[s.model] ?? s.model };
+}
+
+/** Safari sometimes drops the IndexedDB connection; the next attempt reopens it. */
+async function readSlice(key: string): Promise<unknown> {
+  for (const delay of [150, 400, 1000]) {
+    try {
+      return await idbGet(key);
+    } catch {
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  }
+  return idbGet(key);
+}
 
 interface PersistedState {
   profile: AthleteProfile;
@@ -135,6 +159,7 @@ interface Actions {
 
   setGarmin: (g: GarminData) => void;
   addImportedActivities: (acts: GarminActivity[]) => void;
+  removeActivity: (id: string) => void;
 
   addMedia: (exerciseId: string, file: Blob, type: 'image' | 'video', name: string) => Promise<void>;
   removeMedia: (exerciseId: string, mediaId: string) => Promise<void>;
@@ -166,19 +191,17 @@ export const useStore = create<AppState>()((set, getState) => ({
 
   async hydrate() {
     const loaded: Partial<PersistedState> = {};
+    // A failed read must not look like "no data": the app would start empty and overwrite the history.
+    // Without `ready` nothing is persisted; the caller shows the error.
     await Promise.all(
       PERSIST_KEYS.map(async (k) => {
-        try {
-          const v = await idbGet(k);
-          if (v !== undefined) (loaded as Record<string, unknown>)[k] = v;
-        } catch (e) {
-          console.warn('idb read failed', k, e);
-        }
+        const v = await readSlice(k);
+        if (v !== undefined) (loaded as Record<string, unknown>)[k] = v;
       }),
     );
     if (loaded.profile) loaded.profile = { ...DEFAULT_PROFILE, ...loaded.profile };
     if (loaded.settings) {
-      loaded.settings = { ...DEFAULT_SETTINGS, ...loaded.settings };
+      loaded.settings = upgradeSettings({ ...DEFAULT_SETTINGS, ...loaded.settings });
       if (!loaded.settings.ghRepo) loaded.settings.ghRepo = DEFAULT_SETTINGS.ghRepo;
     }
     setCustomExercises(loaded.customExercises ?? []);
@@ -198,7 +221,7 @@ export const useStore = create<AppState>()((set, getState) => ({
   updateProfile: (p) => set((s) => ({ profile: { ...s.profile, ...p } })),
   updateSettings: (p) => set((s) => ({ settings: { ...s.settings, ...p } })),
   addCoachNote: (n) => {
-    const note: CoachNote = { ...n, id: uid('note'), date: new Date().toISOString().slice(0, 10) };
+    const note: CoachNote = { ...n, id: uid('note'), date: todayISO() };
     set((s) => ({ coachNotes: [...s.coachNotes, note] }));
     return note;
   },
@@ -219,7 +242,13 @@ export const useStore = create<AppState>()((set, getState) => ({
       const byDate = new Map(s.plan.days.map((d) => [d.date, d]));
       for (const d of days) {
         const prev = byDate.get(d.date);
-        byDate.set(d.date, { ...prev, ...d, id: prev?.id ?? d.id, status: d.status ?? prev?.status ?? 'planned' });
+        // A finished day stays finished when the plan is rewritten, unless another workout is planned for today or later.
+        if (prev?.status === 'done' && (d.date < todayISO() || !d.workoutId || d.workoutId === prev.workoutId)) {
+          byDate.set(d.date, { ...prev, title: d.title, description: d.description ?? prev.description });
+          continue;
+        }
+        const status = d.status ?? prev?.status ?? 'planned';
+        byDate.set(d.date, { ...prev, ...d, id: prev?.id ?? d.id, status, sessionId: status === 'done' ? d.sessionId ?? prev?.sessionId : undefined });
       }
       return {
         plan: {
@@ -267,6 +296,7 @@ export const useStore = create<AppState>()((set, getState) => ({
     set((s) => ({ conversations: s.conversations.map((c) => (c.id === id ? fn(c) : c)) })),
   deleteConversation: (id) => set((s) => ({ conversations: s.conversations.filter((c) => c.id !== id) })),
 
+  removeActivity: (id) => set((s) => ({ garmin: { ...s.garmin, activities: s.garmin.activities.filter((a) => a.id !== id) } })),
   setGarmin: (g) =>
     set((s) => {
       // keep activities that came from file imports
@@ -308,7 +338,13 @@ export const useStore = create<AppState>()((set, getState) => ({
     for (const k of PERSIST_KEYS) {
       if (k in data && k !== 'fedbImported' && k !== 'active') (patch as Record<string, unknown>)[k] = data[k];
     }
-    if (patch.settings) patch.settings = { ...getState().settings, ...patch.settings };
+    if (patch.settings) {
+      const current = getState().settings;
+      const next = upgradeSettings({ ...current, ...patch.settings });
+      // backups are saved without secrets — keep the ones already on this device
+      for (const k of ['apiKey', 'ghToken', 'syncPassphrase', 'ghRepo'] as const) next[k] ||= current[k];
+      patch.settings = next;
+    }
     if (patch.profile) patch.profile = { ...DEFAULT_PROFILE, ...patch.profile };
     if (patch.customExercises) setCustomExercises(patch.customExercises);
     if (patch.customPrograms) setCustomPrograms(patch.customPrograms);

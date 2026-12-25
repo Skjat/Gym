@@ -14,7 +14,7 @@ import { repsNumber, stepDuration, targetText, type FlatStep } from '../lib/work
 import { beep, speak, unlockSpeech, vibrate } from '../lib/speech';
 import { keepScreenOn } from '../lib/wakeLock';
 import { bleSupported, hrMonitor } from '../lib/ble';
-import { GeoTracker } from '../lib/geo';
+import { startWorkoutTrack, workoutTrack } from '../lib/geo';
 import { hrStats, rmssd, ZONE_COLORS, zoneBounds, zoneOf, zoneSeconds } from '../lib/hr';
 import { annotateSetsHR, computeMetrics, matchActivity } from '../lib/session';
 import { friendlyError, liveTip } from '../coach/claude';
@@ -42,6 +42,9 @@ function lastWeightFor(step: FlatStep, active: ActiveWorkout): number | undefine
   return m ? Number(m[1].replace(',', '.')) : undefined;
 }
 
+/** Last live tip, kept while the player is closed: coming back must not trigger another paid request. */
+const tipMemo = { sessionId: '', at: 0, itemId: '' };
+
 export default function PlayerPage() {
   const nav = useNavigate();
   const active = useStore((s) => s.active);
@@ -61,19 +64,17 @@ export default function PlayerPage() {
   const [rpe, setRpe] = useState<number | undefined>();
   const [feeling, setFeeling] = useState<string>();
   const [notes, setNotes] = useState('');
-  const [gpsOn, setGpsOn] = useState(false);
+  const [gpsOn, setGpsOn] = useState(() => !!workoutTrack(active?.session.id));
   const [gpsTick, setGpsTick] = useState(0);
-  const geo = useRef<GeoTracker | null>(null);
-  const stepGpsStart = useRef(0);
   const lastSpoken = useRef<string>('');
   const lastHrPush = useRef(0);
-  const lastTipAt = useRef(0);
-  const lastTipItem = useRef<string>('');
   const zoneAlertAt = useRef(0);
   const overZoneSince = useRef(0);
   const transitionKey = useRef('');
 
   const step = active?.steps[active.index];
+  const gps = workoutTrack(active?.session.id);
+  const gpsM = gps?.tracker.distanceM ?? 0;
   const next = active?.steps[active.index + 1];
   const paused = !!active?.pausedAt;
   const phaseElapsed = active ? ((active.pausedAt ?? now) - active.phaseStart) / 1000 : 0;
@@ -100,14 +101,12 @@ export default function PlayerPage() {
   }, [active?.session.id]);
 
   useEffect(() => {
-    if (!gpsOn) return;
-    const g = new GeoTracker();
-    g.onUpdate = () => setGpsTick((x) => x + 1);
-    g.start();
-    geo.current = g;
+    const id = useStore.getState().active?.session.id;
+    if (!gpsOn || !id) return;
+    const { tracker } = startWorkoutTrack(id);
+    tracker.onUpdate = () => setGpsTick((x) => x + 1);
     return () => {
-      g.stop();
-      geo.current = null;
+      tracker.onUpdate = undefined;
     };
   }, [gpsOn]);
 
@@ -135,9 +134,16 @@ export default function PlayerPage() {
     if (!active || !step) return;
     setReps(repsNumber(step.reps));
     setWeight(step.weighted ? lastWeightFor(step, active) : undefined);
-    stepGpsStart.current = geo.current?.distanceM ?? 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step?.key]);
+
+  // ── distance of the current step ──
+  useEffect(() => {
+    const t = workoutTrack(active?.session.id);
+    if (!t || !step || t.stepKey === step.key) return;
+    t.stepKey = step.key;
+    t.stepStartM = t.tracker.distanceM;
+  }, [active?.session.id, step, gpsOn]);
 
   // ── voice: announce new work step / rest ──
   useEffect(() => {
@@ -170,13 +176,14 @@ export default function PlayerPage() {
   }, [patchActive]);
 
   const complete = useCallback(
-    (skipped = false) => {
+    (skipped = false, endAt = Date.now()) => {
       const a = useStore.getState().active;
       if (!a) return;
       const s = a.steps[a.index];
-      const endedAt = (Date.now() - a.t0) / 1000;
+      const endedAt = (endAt - a.t0) / 1000;
       const startedAt = Math.min(endedAt, (a.phaseStart - a.t0) / 1000);
-      const gpsDist = geo.current ? geo.current.distanceM - stepGpsStart.current : 0;
+      const t = workoutTrack(a.session.id);
+      const gpsDist = t ? t.tracker.distanceM - t.stepStartM : 0;
       const log: SetLog = {
         id: uid('set'),
         blockId: s.blockId,
@@ -231,7 +238,8 @@ export default function PlayerPage() {
       if (left <= 0 && transitionKey.current !== `${key}:done`) {
         transitionKey.current = `${key}:done`;
         beep(990, 300);
-        complete();
+        // the screen may have been closed or locked: log the planned length, not the time until the return
+        complete(false, active.phaseStart + total * 1000);
       }
     } else if (active.phase === 'rest' && active.restSec > 0) {
       const left = active.restSec - phaseElapsed;
@@ -276,12 +284,13 @@ export default function PlayerPage() {
         `${x.exerciseName}: ${x.skipped ? 'пропущен' : [x.weightKg ? `${x.weightKg} кг` : '', x.reps ? `×${x.reps}` : '', x.durationSec ? `${x.durationSec} с` : '', x.distanceM ? `${x.distanceM} м` : ''].filter(Boolean).join(' ')}`,
       );
       const prevTips = a.session.tips.slice(-3).map((t) => t.text);
+      const track = workoutTrack(a.session.id)?.tracker;
       return [
         `Тренировка «${a.session.title}», идёт ${clock((Date.now() - a.t0) / 1000)}, шаг ${a.index + 1} из ${a.steps.length}.`,
         `Сейчас: ${s.name} (${BLOCK_KINDS[s.blockKind]}), подход ${s.setIndex}/${s.sets}${s.rounds > 1 ? `, круг ${s.round}/${s.rounds}` : ''}, цель: ${targetText(s) || '—'}${s.load ? `, нагрузка ${s.load}` : ''}. Фаза: ${a.phase === 'rest' ? 'отдых' : 'работа'}.`,
         n ? `Далее: ${n.name} (${targetText(n)}).` : 'Это последний шаг.',
         bpm ? `Пульс сейчас ${bpm} (зона ${zone}), средний ${st.avg}, макс ${st.max}.${zs ? ` Минут в зонах Z1–Z5: ${zs.join('/')}.` : ''}` : 'Пульс не передаётся.',
-        geo.current && geo.current.distanceM > 0 ? `Дистанция ${fmtDistance(geo.current.distanceM)}, текущий темп ${fmtPace(geo.current.currentPace())}.` : '',
+        track && track.distanceM > 0 ? `Дистанция ${fmtDistance(track.distanceM)}, текущий темп ${fmtPace(track.currentPace())}.` : '',
         lastSets.length ? `Последние подходы: ${lastSets.join('; ')}.` : '',
         profile.injuries ? `Ограничения спортсмена: ${profile.injuries}.` : '',
         prevTips.length ? `Предыдущие подсказки: ${prevTips.join(' | ')}` : '',
@@ -300,7 +309,7 @@ export default function PlayerPage() {
         return;
       }
       setTipBusy(true);
-      lastTipAt.current = Date.now();
+      tipMemo.at = Date.now();
       try {
         if (question) pushTip(question, 'user');
         const text = await liveTip(snapshot(question));
@@ -316,16 +325,17 @@ export default function PlayerPage() {
 
   useEffect(() => {
     if (!active || !step || paused || !settings.apiKey || settings.liveTips === 'off' || tipBusy) return;
-    const sinceLast = Date.now() - lastTipAt.current;
+    if (tipMemo.sessionId !== active.session.id) Object.assign(tipMemo, { sessionId: active.session.id, at: 0, itemId: '' });
+    const sinceLast = Date.now() - tipMemo.at;
     if (settings.liveTips === 'exercise') {
-      if (active.phase === 'work' && step.itemId !== lastTipItem.current && totalElapsed > 60 && sinceLast > 120000) {
-        lastTipItem.current = step.itemId;
+      if (active.phase === 'work' && step.itemId !== tipMemo.itemId && totalElapsed > 60 && sinceLast > 120000) {
+        tipMemo.itemId = step.itemId;
         requestTip();
       }
     } else {
       const every = Number(settings.liveTips) * 60000;
-      if (lastTipAt.current === 0) lastTipAt.current = active.t0;
-      if (Date.now() - lastTipAt.current > every) requestTip();
+      if (tipMemo.at === 0) tipMemo.at = active.t0;
+      if (Date.now() - tipMemo.at > every) requestTip();
     }
   }, [now, active, step, paused, settings.apiKey, settings.liveTips, tipBusy, totalElapsed, requestTip]);
 
@@ -336,14 +346,13 @@ export default function PlayerPage() {
     if (!a) return;
     let session: WorkoutSession = { ...a.session, endedAt: new Date().toISOString(), rpe, feeling, notes: notes.trim() || undefined, hrSource: a.session.hr.length ? ('ble' as const) : ('none' as const) };
     session = annotateSetsHR(session);
-    session.metrics = computeMetrics(session, st.profile, garminRest, geo.current?.distanceM || undefined, rmssd(hrMonitor.rrLog));
+    session.metrics = computeMetrics(session, st.profile, garminRest, gpsM || undefined, rmssd(hrMonitor.rrLog));
     const act = matchActivity(session, st.garmin.activities);
     if (act) session.garminActivityId = act.id;
     st.saveSession(session);
     const planDay = st.plan.days.find((d) => d.id === a.session.planDayId) ?? st.plan.days.find((d) => d.date === todayISO() && d.workoutId === a.session.template.id);
     if (planDay) st.updatePlanDay(planDay.id, { status: 'done', sessionId: session.id });
     st.setActive(null);
-    geo.current?.stop();
     nav(`/session/${session.id}`, { replace: true, state: { fresh: true } });
   };
 
@@ -364,7 +373,7 @@ export default function PlayerPage() {
   const restLeft = Math.max(0, active.restSec - phaseElapsed);
   const lastTip = [...active.session.tips].reverse().find((t) => t.source !== 'user');
   const allDone = active.session.sets.length >= active.steps.length && active.phase === 'rest' && active.restSec === 0;
-  const gpsPace = geo.current?.currentPace();
+  const gpsPace = gps?.tracker.currentPace();
   void gpsTick;
 
   return (
@@ -438,7 +447,7 @@ export default function PlayerPage() {
           ) : step.measure === 'distance' ? (
             <div className="center">
               <div className="big-timer">{clock(phaseElapsed)}</div>
-              {gpsOn && <div className="muted">{fmtDistance((geo.current?.distanceM ?? 0) - stepGpsStart.current)} · {fmtPace(gpsPace)}</div>}
+              {gpsOn && <div className="muted">{fmtDistance(gpsM - (gps?.stepStartM ?? 0))} · {fmtPace(gpsPace)}</div>}
               <button className="btn primary big block mt" onClick={() => complete()}>Готово</button>
             </div>
           ) : (
@@ -474,7 +483,7 @@ export default function PlayerPage() {
           <span className="faint small">Живой пульс: откройте в Bluefy</span>
         )}
         {gpsOn ? (
-          <span className="tag blue">📍 {fmtDistance(geo.current?.distanceM ?? 0)} · {fmtPace(gpsPace)}</span>
+          <span className="tag blue">📍 {fmtDistance(gpsM)} · {fmtPace(gpsPace)}</span>
         ) : (
           'geolocation' in navigator && <button className="btn small" onClick={() => setGpsOn(true)}>📍 GPS</button>
         )}

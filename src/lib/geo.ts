@@ -1,4 +1,6 @@
 // GPS tracking for outdoor runs while the app is on screen.
+import { useStore } from '../store/store';
+
 export interface GeoPoint {
   t: number; // epoch ms
   lat: number;
@@ -63,3 +65,34 @@ export class GeoTracker {
     return (dt / d) * 1000;
   }
 }
+
+interface WorkoutTrack {
+  sessionId: string;
+  tracker: GeoTracker;
+  /** step being measured and the total distance when it began */
+  stepKey?: string;
+  stepStartM: number;
+}
+
+// Lives outside the player screen: opening an exercise card mid-run must not reset the distance.
+let track: WorkoutTrack | null = null;
+
+export function workoutTrack(sessionId: string | undefined): WorkoutTrack | null {
+  return track && track.sessionId === sessionId ? track : null;
+}
+
+export function startWorkoutTrack(sessionId: string): WorkoutTrack {
+  const existing = workoutTrack(sessionId);
+  if (existing) return existing;
+  track?.tracker.stop();
+  track = { sessionId, tracker: new GeoTracker(), stepStartM: 0 };
+  track.tracker.start();
+  return track;
+}
+
+useStore.subscribe((s) => {
+  if (track && s.active?.session.id !== track.sessionId) {
+    track.tracker.stop();
+    track = null;
+  }
+});

@@ -2,7 +2,7 @@ import type { AppState } from '../store/store';
 import type { GarminActivity, GarminDaily, WorkoutSession } from '../types';
 import { allExercises, allPrograms, exerciseOrigin, programOrigin } from '../data/library';
 import { tagLabel } from '../data/taxonomy';
-import { addDays, duration, todayISO, weekdayLong, distance, pace, speedToPace } from '../lib/format';
+import { addDays, duration, localDateTime, todayISO, weekdayLong, distance, pace, speedToPace } from '../lib/format';
 import { effectiveMaxHR, zoneBounds } from '../lib/hr';
 
 export function profileText(s: AppState): string {
@@ -82,7 +82,7 @@ export function dailyLine(d: GarminDaily): string {
 export function sessionLine(s: WorkoutSession): string {
   const m = s.metrics;
   const parts = [
-    `${s.startedAt.slice(0, 16).replace('T', ' ')} «${s.title}» [id ${s.id}]`,
+    `${localDateTime(s.startedAt)} «${s.title}» [id ${s.id}]`,
     m?.durationSec && duration(m.durationSec),
     m?.setsDone && `${m.setsDone} подх.`,
     m?.totalVolumeKg && `объём ${Math.round(m.totalVolumeKg)} кг`,

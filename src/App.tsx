@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { HashRouter, NavLink, Route, Routes, useLocation, Link } from 'react-router-dom';
 import { flushPersist, useStore } from './store/store';
 import { Icon } from './components/Icon';
@@ -94,10 +94,14 @@ function Shell() {
 
 export default function App() {
   const ready = useStore((s) => s.ready);
+  const [loadFailed, setLoadFailed] = useState(false);
   const voice = useStore((s) => s.settings.voice);
   const voiceName = useStore((s) => s.settings.voiceName);
   useEffect(() => {
-    useStore.getState().hydrate();
+    useStore.getState().hydrate().catch((e) => {
+      console.error('storage read failed', e);
+      setLoadFailed(true);
+    });
     const onHide = () => document.visibilityState === 'hidden' && flushPersist();
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', flushPersist);
@@ -109,6 +113,14 @@ export default function App() {
   useEffect(() => {
     configureSpeech(voice, voiceName);
   }, [voice, voiceName]);
+  if (loadFailed) {
+    return (
+      <div className="empty" style={{ paddingTop: '30vh' }}>
+        <p>Не удалось прочитать сохранённые данные. Они не потеряны — попробуйте открыть приложение ещё раз.</p>
+        <button className="btn primary" onClick={() => location.reload()}>Открыть заново</button>
+      </div>
+    );
+  }
   if (!ready) return <div className="empty" style={{ paddingTop: '40vh' }}>Загрузка…</div>;
   return (
     <HashRouter>

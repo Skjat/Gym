@@ -57,10 +57,14 @@ export async function dispatchSync(s: Settings, inputs: Record<string, string>):
   const repo = await gh(s, '');
   if (!repo.ok) throw explain(repo, 'доступ к репозиторию');
   const { default_branch } = (await repo.json()) as { default_branch: string };
-  const res = await gh(s, `/actions/workflows/${WORKFLOW}/dispatches`, {
-    method: 'POST',
-    body: JSON.stringify({ ref: default_branch, inputs }),
-  });
+  const dispatch = () =>
+    gh(s, `/actions/workflows/${WORKFLOW}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: default_branch, inputs }) });
+  let res = await dispatch();
+  if (res.status === 422) {
+    // GitHub switches scheduled workflows off after 60 days without commits; a disabled one can't be started.
+    const on = await gh(s, `/actions/workflows/${WORKFLOW}/enable`, { method: 'PUT' });
+    if (on.ok) res = await dispatch();
+  }
   if (res.status !== 204) throw explain(res, 'запуск синхронизации');
 }
 

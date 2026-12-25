@@ -4,6 +4,17 @@ export function todayISO(d = new Date()): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** Local calendar date of a stored UTC timestamp. */
+export function localDate(isoDateTime: string): string {
+  return todayISO(new Date(isoDateTime));
+}
+
+/** "ГГГГ-ММ-ДД ЧЧ:ММ" in local time for a stored UTC timestamp. */
+export function localDateTime(isoDateTime: string): string {
+  const d = new Date(isoDateTime);
+  return `${todayISO(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function parseISODate(s: string): Date {
   const [y, m, d] = s.split('-').map(Number);
   return new Date(y, (m ?? 1) - 1, d ?? 1);

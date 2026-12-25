@@ -6,15 +6,22 @@ import { Page, Seg, toast } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { DIFFICULTIES, EQUIPMENT, LOCATIONS } from '../data/taxonomy';
 import { effectiveMaxHR, zoneBounds, ZONE_COLORS, ZONE_NAMES } from '../lib/hr';
+import { todayISO } from '../lib/format';
 import { russianVoices, speak, unlockSpeech } from '../lib/speech';
 import { friendlyError } from '../coach/claude';
 import type { ClaudeModel, Difficulty, Effort, Settings } from '../types';
 
 const MODELS: { id: ClaudeModel; label: string; hint: string }[] = [
-  { id: 'claude-opus-5-5', label: 'Opus 5.5', hint: 'самый умный, ≈$4/$20 за 1 млн токенов' },
-  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', hint: 'быстрее и дешевле, ≈$2/$10' },
+  { id: 'claude-opus-5-6', label: 'Opus 5.6', hint: 'самый умный, ≈$4/$20 за 1 млн токенов' },
+  { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6', hint: 'быстрее и дешевле, ≈$2/$10' },
   { id: 'claude-haiku-5-5', label: 'Haiku 5.5', hint: 'самый дешёвый, ≈$0.1/$0.5' },
 ];
+
+/** iPhone/iPad browser tab, i.e. not launched from the Home Screen. */
+function inBrowserTab(): boolean {
+  const nav = navigator as Navigator & { standalone?: boolean };
+  return nav.standalone === false && !matchMedia('(display-mode: standalone)').matches;
+}
 
 function NumField({ label, value, onChange, placeholder }: { label: string; value?: number; onChange: (v?: number) => void; placeholder?: string }) {
   return (
@@ -58,7 +65,7 @@ export default function ProfilePage() {
     const blob = new Blob([exportBackup(false)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `trener-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `trener-backup-${todayISO()}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   };
@@ -193,6 +200,11 @@ export default function ProfilePage() {
       <div className="section-title"><span>Данные</span></div>
       <div className="card">
         <div className="faint small mb">Все данные хранятся только на этом устройстве. Делайте резервную копию — её можно восстановить на другом телефоне.</div>
+        {inBrowserTab() && (
+          <div className="small mb">
+            ⚠️ Приложение открыто во вкладке браузера. Safari стирает данные сайтов, на которые долго не заходили (7 дней работы браузера), — вместе с ними пропадут история и план. Надёжнее держать приложение на экране «Домой»: скачайте копию, нажмите «Поделиться» → «На экран „Домой“», откройте приложение оттуда и нажмите «Восстановить». Ключ Claude и доступ к Garmin в копию не входят — их нужно ввести заново.
+          </div>
+        )}
         <div className="btn-row">
           <button className="btn" onClick={download}>Скачать копию</button>
           <button className="btn" onClick={() => fileRef.current?.click()}>Восстановить</button>

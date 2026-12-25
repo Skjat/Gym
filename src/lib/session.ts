@@ -1,4 +1,5 @@
 import type { AthleteProfile, GarminActivity, HRSample, SessionMetrics, WorkoutSession } from '../types';
+import { localDateTime } from './format';
 import { effectiveMaxHR, effectiveRestHR, hrStats, samplesBetween, trimp, zoneBounds, zoneSeconds } from './hr';
 
 export function computeMetrics(s: WorkoutSession, profile: AthleteProfile, garminRest?: number, distanceM?: number, rmssd?: number): SessionMetrics {
@@ -72,7 +73,7 @@ export function hrFromActivity(s: WorkoutSession, a: GarminActivity): HRSample[]
 export function sessionSummaryText(s: WorkoutSession): string {
   const m = s.metrics;
   const lines = [
-    `Тренировка «${s.title}» [id ${s.id}], ${s.startedAt.slice(0, 16).replace('T', ' ')}`,
+    `Тренировка «${s.title}» [id ${s.id}], ${localDateTime(s.startedAt)}`,
     m && `Длительность ${Math.round(m.durationSec / 60)} мин, подходов ${m.setsDone}${m.totalVolumeKg ? `, объём ${m.totalVolumeKg} кг` : ''}${m.distanceM ? `, дистанция ${m.distanceM} м` : ''}`,
     m?.avgHR && `Пульс: средний ${m.avgHR}, макс ${m.maxHR}, TRIMP ${m.trimp ?? '—'}${m.zoneSec ? `, время в зонах Z1–Z5 (сек): ${m.zoneSec.join('/')}` : ''}`,
     s.rpe && `RPE (субъективная тяжесть): ${s.rpe}/10`,

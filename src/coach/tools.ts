@@ -4,7 +4,7 @@ import type { PlanDay } from '../types';
 import { allExercises, filterExercises, getExercise } from '../data/library';
 import { DISCIPLINES } from '../data/taxonomy';
 import { uid } from '../lib/id';
-import { addDays, todayISO } from '../lib/format';
+import { addDays, localDate, todayISO } from '../lib/format';
 import { activityLine, dailyLine, sessionLine } from './context';
 import { asInt, asStr, BLOCKS_SCHEMA, findWorkout, normalizeWorkout, str, int, type ToolOutcome } from './normalize';
 import { EDIT_TOOLS, executeEditTool } from './editing';
@@ -176,7 +176,9 @@ export function executeTool(name: string, input: any): ToolOutcome {
             workoutId: findWorkout(asStr(d.workoutId)) ? asStr(d.workoutId) : undefined,
             status: 'planned' as const,
           }));
-        if (asStr(input?.goal) || asStr(input?.notes)) store.setPlanMeta({ goal: asStr(input?.goal), notes: asStr(input?.notes) });
+        const goal = asStr(input?.goal);
+        const notes = asStr(input?.notes);
+        if (goal || notes) store.setPlanMeta({ ...(goal && { goal }), ...(notes && { notes }) });
         if (days.length) store.upsertPlanDays(days);
         const remove = (Array.isArray(input?.removeDates) ? input.removeDates : []).filter((x: unknown) => typeof x === 'string');
         if (remove.length) store.removePlanDays(remove);
@@ -188,7 +190,7 @@ export function executeTool(name: string, input: any): ToolOutcome {
       case 'get_recent_sessions': {
         const days = asInt(input?.days) ?? 21;
         const since = addDays(todayISO(), -days);
-        const list = store.sessions.filter((s) => s.startedAt.slice(0, 10) >= since);
+        const list = store.sessions.filter((s) => localDate(s.startedAt) >= since);
         return { content: list.length ? list.map(sessionLine).join('\n') : 'Тренировок за этот период нет.' };
       }
       case 'get_session_details': {
@@ -233,7 +235,7 @@ export function executeTool(name: string, input: any): ToolOutcome {
           const sets = s.sets.filter((x) => x.exerciseId === id && !x.skipped);
           if (!sets.length) continue;
           rows.push(
-            `${s.startedAt.slice(0, 10)}: ` +
+            `${localDate(s.startedAt)}: ` +
               sets
                 .map((x) => [x.weightKg ? `${x.weightKg} кг` : '', x.reps ? `×${x.reps}` : '', x.durationSec ? `${x.durationSec} с` : '', x.distanceM ? `${x.distanceM} м` : '', x.rpe ? `RPE ${x.rpe}` : ''].filter(Boolean).join(' '))
                 .join('; '),

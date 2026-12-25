@@ -5,7 +5,7 @@ import { Page, Stat, toast } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { MicButton } from '../components/MicButton';
 import { stopDictation } from '../lib/dictation';
-import { addDays, duration, humanDate, relativeDay, todayISO, weekStart, weekdayLong, weekdayShort, parseISODate, humanDateTime } from '../lib/format';
+import { localDate, addDays, duration, humanDate, relativeDay, todayISO, weekStart, weekdayLong, weekdayShort, parseISODate, humanDateTime } from '../lib/format';
 import { chatForToday, QUICK_PROMPTS } from '../coach/flows';
 import { findWorkout } from '../coach/tools';
 import { startWorkout } from '../lib/player';
@@ -47,7 +47,7 @@ function Readiness() {
   }
   return (
     <div className="card">
-      <div className="row between mb">
+      <div className="row between wrap mb">
         <h2 style={{ margin: 0 }}>Восстановление</h2>
         {syncConfigured(settings) && (
           <button className="btn ghost small" onClick={refresh} disabled={busy}>
@@ -78,7 +78,7 @@ function WeekStrip({ days }: { days: PlanDay[] }) {
     <Link to="/plan" className="week" style={{ color: 'var(--text)' }}>
       {Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((date) => {
         const p = days.find((d) => d.date === date);
-        const done = p?.status === 'done' || sessions.some((s) => s.startedAt.slice(0, 10) === date);
+        const done = p?.status === 'done' || sessions.some((s) => localDate(s.startedAt) === date);
         return (
           <div key={date} className={`day ${date === today ? 'today' : ''}`}>
             <div className="dn">{weekdayShort(date)}</div>
@@ -215,7 +215,7 @@ export default function TodayPage() {
               <div className="grow">
                 <div className="title ellipsis">{s.title}</div>
                 <div className="meta">
-                  {relativeDay(s.startedAt.slice(0, 10))} · {duration(s.metrics?.durationSec)}
+                  {relativeDay(localDate(s.startedAt))} · {duration(s.metrics?.durationSec)}
                   {s.metrics?.avgHR ? ` · ❤️ ${s.metrics.avgHR}` : ''}
                   {s.analysis ? ' · разбор ✓' : ''}
                 </div>

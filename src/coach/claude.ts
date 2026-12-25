@@ -47,13 +47,14 @@ export function friendlyError(e: unknown): string {
 /**
  * After a mid-output server-side fallback, blocks before the last `fallback` marker that belong
  * to the declined attempt (thinking, tool_use, unpaired server tools) must not be echoed back.
+ * The markers themselves stay in place: the API uses their position to validate thinking blocks.
  */
 function sanitizeForEcho(content: BetaContentBlock[]): BetaContentBlock[] {
   const lastFallback = content.map((b) => b.type).lastIndexOf('fallback' as BetaContentBlock['type']);
   if (lastFallback < 0) return content;
   return content.filter((b, i) => {
     if (i >= lastFallback) return true;
-    return b.type === 'text';
+    return b.type === 'text' || b.type === 'fallback';
   });
 }
 
@@ -162,7 +163,7 @@ export async function runCoachTurn(
     const current = getConv(convId);
     const params: StreamParams = {
       model: settings.model,
-      max_tokens: 32000,
+      max_tokens: 64000,
       system: [{ type: 'text', text: current.system, cache_control: { type: 'ephemeral' } }],
       tools: COACH_TOOLS,
       messages: current.messages as BetaMessageParam[],
@@ -207,6 +208,11 @@ export async function runCoachTurn(
       return;
     }
 
+    if (!content.length) {
+      // An empty assistant turn can't be sent back, so it is not stored.
+      addDisplay(convId, [disp('error', 'Claude прислал пустой ответ. Попробуйте отправить сообщение ещё раз.')]);
+      return;
+    }
     appendMessage(convId, { role: 'assistant', content }, finalText ? [disp('assistant', finalText)] : []);
 
     const toolUses = content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');

@@ -1,13 +1,13 @@
 import { useStore } from '../store/store';
 import { newConversation } from './claude';
-import { todayISO } from '../lib/format';
+import { localDate, todayISO } from '../lib/format';
 import type { Conversation } from '../types';
 
 /** Today's chat (reused within a day so the coach keeps the context of the conversation). */
 export function chatForToday(): Conversation {
   const convs = useStore.getState().conversations.filter((c) => (c.kind ?? 'chat') === 'chat');
   const latest = [...convs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-  if (latest && latest.updatedAt.slice(0, 10) === todayISO()) return latest;
+  if (latest && localDate(latest.updatedAt) === todayISO()) return latest;
   return newConversation('chat');
 }
 

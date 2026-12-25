@@ -17,7 +17,7 @@ export const ITEM_SCHEMA = {
     reps: { type: 'string', description: 'например "10", "8-12", "макс"' },
     durationSec: int,
     distanceM: int,
-    restSec: { type: 'integer', description: 'отдых после каждого подхода, сек' },
+    restSec: { type: 'integer', description: 'отдых после каждого подхода, сек; 0 — без отдыха' },
     load: { type: 'string', description: 'нагрузка: "60 кг", "RPE 7", "70% 1ПМ", "лёгкие гантели"' },
     tempo: str,
     side: { type: 'string', enum: ['each'], description: '"each" — выполнять на каждую сторону' },
@@ -35,7 +35,7 @@ export const BLOCKS_SCHEMA = {
       title: str,
       kind: { type: 'string', enum: ['warmup', 'main', 'circuit', 'interval', 'cooldown'] },
       rounds: { type: 'integer', description: 'кругов (для circuit/interval)' },
-      restBetweenRoundsSec: int,
+      restBetweenRoundsSec: { type: 'integer', description: 'отдых между кругами, сек; в интервалах без него действует restSec последнего упражнения' },
       items: { type: 'array', items: ITEM_SCHEMA },
     },
     required: ['title', 'kind', 'items'],
@@ -141,7 +141,7 @@ export function normalizeBlocks(rawBlocks: any, ctx: NormalizeCtx): WorkoutBlock
       title: asStr(b?.title) ?? `Блок ${bi + 1}`,
       kind,
       rounds: asInt(b?.rounds) ?? 1,
-      restBetweenRoundsSec: asInt(b?.restBetweenRoundsSec),
+      restBetweenRoundsSec: b?.restBetweenRoundsSec === 0 ? 0 : asInt(b?.restBetweenRoundsSec),
       items: items.filter((i) => i.exerciseId),
     };
   });

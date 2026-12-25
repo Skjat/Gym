@@ -28,9 +28,15 @@ export const BUILTIN_EXERCISES: Exercise[] = Object.values(exerciseModules)
   .flatMap((m) => m.default ?? [])
   .map((e) => ({ ...e, source: 'builtin' as const }));
 
+/** Workouts inherit the program's discipline — the player needs it for GPS and default rests. */
+function withDiscipline(p: Program): Program {
+  return { ...p, workouts: p.workouts.map((w) => (w.discipline ? w : { ...w, discipline: p.discipline })) };
+}
+
 export const BUILTIN_PROGRAMS: Program[] = Object.values(programModules)
   .flatMap((m) => m.default ?? [])
-  .map((p) => ({ ...p, source: 'builtin' as const, workouts: (p.workouts ?? []).map((w) => withIds(w, p.id)) }));
+  .map((p) => ({ ...p, source: 'builtin' as const, workouts: (p.workouts ?? []).map((w) => withIds(w, p.id)) }))
+  .map(withDiscipline);
 
 const builtinById = new Map(BUILTIN_EXERCISES.map((e) => [e.id, e]));
 const builtinProgramById = new Map(BUILTIN_PROGRAMS.map((p) => [p.id, p]));
@@ -45,7 +51,7 @@ export function setCustomExercises(list: Exercise[]) {
 
 /** Custom programs: new ones and edited copies of built-in ones (same id). */
 export function setCustomPrograms(list: Program[]) {
-  customProgramById = new Map(list.map((p) => [p.id, p]));
+  customProgramById = new Map(list.map((p) => [p.id, withDiscipline(p)]));
 }
 
 export function isBuiltinExercise(id: string | undefined): boolean {

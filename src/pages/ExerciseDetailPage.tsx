@@ -9,7 +9,7 @@ import { useStore } from '../store/store';
 import { startWorkout } from '../lib/player';
 import { chatForToday } from '../coach/flows';
 import { friendlyError, translateExercise } from '../coach/claude';
-import { humanDate, humanDateTime } from '../lib/format';
+import { localDate, humanDate, humanDateTime } from '../lib/format';
 import { targetText } from '../lib/workoutFlow';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -151,7 +151,7 @@ export default function ExerciseDetailPage() {
         <Section title="Мои результаты">
           {history.map(({ s, sets }) => (
             <div key={s.id} className="row between small" style={{ padding: '4px 0' }}>
-              <span className="faint">{humanDate(s.startedAt)}</span>
+              <span className="faint">{humanDate(localDate(s.startedAt))}</span>
               <span>{sets.map((x) => [x.weightKg ? `${x.weightKg}кг` : '', x.reps ? `×${x.reps}` : '', x.durationSec && !x.reps ? `${x.durationSec}с` : ''].join('')).join(', ')}</span>
             </div>
           ))}

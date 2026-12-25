@@ -138,7 +138,7 @@ export interface CoachNote {
   text: string;
 }
 
-export type ClaudeModel = 'claude-opus-5-5' | 'claude-sonnet-5-5' | 'claude-haiku-5-5';
+export type ClaudeModel = 'claude-opus-5-6' | 'claude-sonnet-5-6' | 'claude-haiku-5-5';
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export interface Settings {
